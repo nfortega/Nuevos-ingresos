@@ -158,7 +158,7 @@ const DAYS=[
 ];
 const NEXT_DAYS=0; /* cuántos días "próximamente" mostrar en la malla mientras se agregan */
 const CENTROS=['CSB Directo','ECD','One Contact','CANTEC','SGI','GENNEXX','MEGA','CTSolutions','Med Marketing'];
-const key='csb-lms-nuevos-ingresos-v1',ADMIN_HASH='6073559843384242',REGISTRO_URL='';
+const key='csb-lms-nuevos-ingresos-v1',ADMIN_HASH='6073559843384242',REGISTRO_URL='https://script.google.com/macros/s/AKfycbzgthSNWy_ilZ485mylqdFQ2I3yE5GF2Qn2ZspPNitaNcrRtd0-dbAgC8MSrwI5AYIi/exec';
 
 const COURSES={imss:{id:'imss',day:2,title:'IMSS Pensionados',min:240,
  desc:'Todo lo que necesitas para ofrecer el crédito a pensionados del IMSS por régimen 73: políticas, productos, seguro, SIPRE y documentos.',
@@ -449,7 +449,14 @@ const TMP={done:{},txt:{},match:{},quiz:{},act:{}};
 function cu(){if(isAdmin())return null;return DB.cur&&DB.users[DB.cur]?DB.users[DB.cur]:null}
 const S=new Proxy({},{get:(_,k)=>{const u=cu()||TMP;u[k]=u[k]||{};return u[k]},set:(_,k,v)=>{(cu()||TMP)[k]=v;return true}});
 let st=null;
-function save(){const u=cu();if(u)u.ult=new Date().toISOString();try{localStorage.setItem(key,JSON.stringify(DB))}catch(e){}if(u&&REGISTRO_URL){clearTimeout(st);st=setTimeout(()=>{try{fetch(REGISTRO_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(summary(u))}).catch(()=>{})}catch(e){}},1500)}}
+function fullRec(u){return {id:u.id,nombre:u.nombre,centro:u.centro,fecha:u.fecha,ult:u.ult,done:u.done,quiz:u.quiz,txt:u.txt}}
+function save(){const u=cu();if(u)u.ult=new Date().toISOString();try{localStorage.setItem(key,JSON.stringify(DB))}catch(e){}if(u&&REGISTRO_URL){clearTimeout(st);st=setTimeout(()=>{try{fetch(REGISTRO_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(fullRec(u))}).catch(()=>{})}catch(e){}},1500)}}
+function syncFromCloud(btn){if(!REGISTRO_URL){alert('Aún no se ha configurado la conexión con la nube (Google Sheet).');return}
+ if(btn){btn.disabled=true;btn.textContent='Sincronizando…'}
+ const cb='__sync'+Date.now();const done=ok=>{try{delete window[cb]}catch(e){}const s=document.getElementById('syncjs');if(s)s.remove();if(ok){admin()}else{alert('No se pudo conectar con la nube. Revisa la URL configurada.');if(btn){btn.disabled=false;btn.textContent='Sincronizar desde la nube'}}};
+ window[cb]=list=>{try{(list||[]).forEach(u=>{if(u&&u.id&&u.nombre){const prev=DB.imported[u.id];if(!prev||(u.ult||'')>=(prev.ult||''))DB.imported[u.id]=u}});save()}catch(e){}done(true)};
+ const s=document.createElement('script');s.id='syncjs';s.src=REGISTRO_URL+(REGISTRO_URL.indexOf('?')<0?'?':'&')+'callback='+cb+'&t='+Date.now();s.onerror=()=>done(false);document.head.appendChild(s);
+ setTimeout(()=>{if(window[cb])done(false)},15000)}
 function isAdmin(){try{return sessionStorage.getItem('csb-ni-admin')==='1'}catch(e){return false}}
 function quizScore(u,c){const t=c.qt;if(!t||!t.length)return null;const a=((u.quiz||{})[c.qa])||[];return a.filter(x=>x).length<t.length?null:t.filter((q,k)=>a[k]===q[1]).length}
 function summary(u){return {id:u.id,nombre:u.nombre,centro:u.centro,fecha:u.fecha,ult:u.ult,cursos:Object.values(COURSES).map(c=>{const d=(u.done&&u.done[c.id])||[];const q=quizScore(u,c);return {curso:c.title,dia:c.title,avance:Math.round(100*d.length/c.lessons.length),lecciones:d.length,quiz:q,quizTotal:(c.qt?c.qt.length:0),aprobado:q!==null&&q>=c.pass,respuestas:(c.open||[]).map(o=>({p:o[1],r:((u.txt||{})[o[0]]||'')}))}})}}
@@ -785,7 +792,7 @@ let AF={centro:'',dia:''},ADMROWS=[];
 function respList(r){const c=COURSES[r.cid];return ((c&&c.open)||[]).map(o=>({p:o[1],r:(r.txt[o[0]]||'').trim()}))}
 function respCount(r){return respList(r).filter(x=>x.r).length}
 let ATAB='reg',DASH={cid:'',view:'persona',sel:'',centro:'',q:'',qi:0};
-function regHTML(rows,f){return `<div class="bar2"><select id="fc" aria-label="Filtrar por centro"><option value="">Todos los centros</option>${CENTROS.map(c=>`<option ${AF.centro===c?'selected':''}>${c}</option>`).join('')}</select><select id="fm" aria-label="Filtrar por módulo"><option value="">Todos los módulos</option>${DAYS.map(d=>`<option ${AF.dia===COURSES[d.course].title?'selected':''}>${COURSES[d.course].title}</option>`).join('')}</select><span style="flex:1"></span><button class="btn primary" data-act="exp">Exportar a Excel (CSV)</button><button class="btn" data-act="imp">Importar avances</button><button class="btn" data-act="wipe">Borrar datos de este navegador</button><input type="file" id="impf" accept=".json" multiple hidden></div>
+function regHTML(rows,f){return `<div class="bar2"><select id="fc" aria-label="Filtrar por centro"><option value="">Todos los centros</option>${CENTROS.map(c=>`<option ${AF.centro===c?'selected':''}>${c}</option>`).join('')}</select><select id="fm" aria-label="Filtrar por módulo"><option value="">Todos los módulos</option>${DAYS.map(d=>`<option ${AF.dia===COURSES[d.course].title?'selected':''}>${COURSES[d.course].title}</option>`).join('')}</select><span style="flex:1"></span>${REGISTRO_URL?'<button class="btn primary" data-act="sync">Sincronizar desde la nube</button>':''}<button class="btn primary" data-act="exp">Exportar a Excel (CSV)</button><button class="btn" data-act="imp">Importar avances</button><button class="btn" data-act="wipe">Borrar datos de este navegador</button><input type="file" id="impf" accept=".json" multiple hidden></div>${REGISTRO_URL?'':'<p class="sub mt">Nota: este aula aún no está conectada a la nube, por lo que cada persona ve su avance solo en su propio navegador. Para reunir el avance de todas aquí automáticamente, hay que conectarla a una Google Sheet.</p>'}
  <div class="tbl"><table><thead><tr><th>Registro</th><th>Nombre</th><th>Centro</th><th>Módulo</th><th>Tema</th><th>Avance</th><th>Lecciones</th><th>Quiz</th><th>Aprobado</th><th>Última actividad</th><th>Respuestas abiertas</th></tr></thead><tbody>${f.length?f.map(r=>`<tr><td>${fd(r.fecha)}</td><td>${esc(r.nombre)}</td><td>${esc(r.centro)}</td><td>${r.dia}</td><td>${esc(r.curso)}</td><td>${r.avance}%</td><td>${r.lec}</td><td>${r.quiz===''?'—':r.quiz+'/'+r.qn}</td><td>${r.apr||'—'}</td><td>${fd(r.ult)}</td><td>${respCount(r)?`<button class="btn" data-act="resp" data-i="${f.indexOf(r)}">Ver (${respCount(r)})</button>`:'—'}</td></tr>`).join(''):'<tr><td colspan="11" class="empty">Aún no hay registros.</td></tr>'}</tbody></table></div>
  <p class="sub mt">Los registros se guardan en el navegador de cada persona. Para reunirlos aquí, pide a cada una su archivo con «Descargar mi avance» e impórtalos.</p>`}
 function dashBase(rows){const cs=Object.values(COURSES).filter(c=>c.open&&c.open.length);const c=COURSES[DASH.cid]&&COURSES[DASH.cid].open?COURSES[DASH.cid]:cs[0];DASH.cid=c.id;return {c,cs,base:rows.filter(r=>r.cid===c.id&&(!DASH.centro||r.centro===DASH.centro))}}
@@ -836,6 +843,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(
  if(act==='switch'){DB.cur=null;save();closeModal();location.hash='home';route()}
  if(act==='exp')dlFile('registros_nuevos_ingresos.csv',csv(),'text/csv;charset=utf-8');
  if(act==='imp')$('#impf').click();
+ if(act==='sync')syncFromCloud(a);
  if(act==='atab'){ATAB=a.dataset.v;admin()}
  if(act==='dview'){DASH.view=a.dataset.v;admin()}
  if(act==='dsel'){DASH.sel=a.dataset.u;const rows=allRows();$('#dlist').innerHTML=listHTML(rows);$('#ddet').innerHTML=detailHTML(rows)}
