@@ -451,12 +451,20 @@ const S=new Proxy({},{get:(_,k)=>{const u=cu()||TMP;u[k]=u[k]||{};return u[k]},s
 let st=null;
 function fullRec(u){return {id:u.id,nombre:u.nombre,centro:u.centro,fecha:u.fecha,ult:u.ult,done:u.done,quiz:u.quiz,txt:u.txt}}
 function save(){const u=cu();if(u)u.ult=new Date().toISOString();try{localStorage.setItem(key,JSON.stringify(DB))}catch(e){}if(u&&REGISTRO_URL){clearTimeout(st);st=setTimeout(()=>{try{fetch(REGISTRO_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(fullRec(u))}).catch(()=>{})}catch(e){}},1500)}}
+function syncMerge(list){let n=0;(list||[]).forEach(u=>{if(u&&u.id&&u.nombre){const prev=DB.imported[u.id];if(!prev||(u.ult||'')>=(prev.ult||'')){DB.imported[u.id]=u;n++}}});save();admin()}
 function syncFromCloud(btn){if(!REGISTRO_URL){alert('Aún no se ha configurado la conexión con la nube (Google Sheet).');return}
  if(btn){btn.disabled=true;btn.textContent='Sincronizando…'}
- const cb='__sync'+Date.now();const done=ok=>{try{delete window[cb]}catch(e){}const s=document.getElementById('syncjs');if(s)s.remove();if(ok){admin()}else{alert('No se pudo conectar con la nube. Revisa la URL configurada.');if(btn){btn.disabled=false;btn.textContent='Sincronizar desde la nube'}}};
- window[cb]=list=>{try{(list||[]).forEach(u=>{if(u&&u.id&&u.nombre){const prev=DB.imported[u.id];if(!prev||(u.ult||'')>=(prev.ult||''))DB.imported[u.id]=u}});save()}catch(e){}done(true)};
- const s=document.createElement('script');s.id='syncjs';s.src=REGISTRO_URL+(REGISTRO_URL.indexOf('?')<0?'?':'&')+'callback='+cb+'&t='+Date.now();s.onerror=()=>done(false);document.head.appendChild(s);
- setTimeout(()=>{if(window[cb])done(false)},15000)}
+ const reset=()=>{if(btn){btn.disabled=false;btn.textContent='Sincronizar desde la nube'}};
+ const fail=()=>{alert('No se pudo conectar con la nube. En Apps Script, revisa que la implementación tenga acceso "Cualquier usuario" y que hayas publicado una versión nueva.');reset()};
+ const u2=REGISTRO_URL+(REGISTRO_URL.indexOf('?')<0?'?':'&')+'t='+Date.now();
+ /* 1) intento por fetch (JSON); 2) si falla, por JSONP (script) */
+ fetch(u2,{method:'GET'}).then(r=>r.ok?r.json():Promise.reject()).then(list=>syncMerge(list)).catch(()=>{
+  const cb='__sync'+Date.now();let settled=false;
+  const cleanup=()=>{try{delete window[cb]}catch(e){}const s=document.getElementById('syncjs');if(s)s.remove()};
+  window[cb]=list=>{settled=true;cleanup();try{syncMerge(list)}catch(e){reset()}};
+  const s=document.createElement('script');s.id='syncjs';s.src=REGISTRO_URL+(REGISTRO_URL.indexOf('?')<0?'?':'&')+'callback='+cb+'&t='+Date.now();s.onerror=()=>{if(!settled){cleanup();fail()}};document.head.appendChild(s);
+  setTimeout(()=>{if(!settled){cleanup();fail()}},15000);
+ })}
 function isAdmin(){try{return sessionStorage.getItem('csb-ni-admin')==='1'}catch(e){return false}}
 function quizScore(u,c){const t=c.qt;if(!t||!t.length)return null;const a=((u.quiz||{})[c.qa])||[];return a.filter(x=>x).length<t.length?null:t.filter((q,k)=>a[k]===q[1]).length}
 function summary(u){return {id:u.id,nombre:u.nombre,centro:u.centro,fecha:u.fecha,ult:u.ult,cursos:Object.values(COURSES).map(c=>{const d=(u.done&&u.done[c.id])||[];const q=quizScore(u,c);return {curso:c.title,dia:c.title,avance:Math.round(100*d.length/c.lessons.length),lecciones:d.length,quiz:q,quizTotal:(c.qt?c.qt.length:0),aprobado:q!==null&&q>=c.pass,respuestas:(c.open||[]).map(o=>({p:o[1],r:((u.txt||{})[o[0]]||'')}))}})}}
