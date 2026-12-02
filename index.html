@@ -158,7 +158,7 @@ const DAYS=[
 ];
 const NEXT_DAYS=0; /* cuántos días "próximamente" mostrar en la malla mientras se agregan */
 const CENTROS=['CSB Directo','ECD','One Contact','CANTEC','SGI','GENNEXX','MEGA','CTSolutions','Med Marketing'];
-const key='csb-lms-nuevos-ingresos-v1',ADMIN_HASH='6073559843384242',REGISTRO_URL='https://script.google.com/macros/s/AKfycbzgthSNWy_ilZ485mylqdFQ2I3yE5GF2Qn2ZspPNitaNcrRtd0-dbAgC8MSrwI5AYIi/exec';
+const key='csb-lms-nuevos-ingresos-v1',ADMIN_HASH='6073559843384242',REGISTRO_URL='https://script.google.com/macros/s/AKfycbzgthSNWy_ilZ485mylqdFQ2I3yE5GF2Qn2ZspPNitaNcrRtd0-dbAgC8MSrwI5AYIi/exec',SHEET_GVIZ='https://docs.google.com/spreadsheets/d/1X6GVOfTZA8Xp5vpUleVeTF85JwLeIQ7BYO1IkifrgR8/gviz/tq?tqx=out:json&sheet=Avances';
 
 const COURSES={imss:{id:'imss',day:2,title:'IMSS Pensionados',min:240,
  desc:'Todo lo que necesitas para ofrecer el crédito a pensionados del IMSS por régimen 73: políticas, productos, seguro, SIPRE y documentos.',
@@ -452,12 +452,16 @@ let st=null;
 function fullRec(u){return {id:u.id,nombre:u.nombre,centro:u.centro,fecha:u.fecha,ult:u.ult,done:u.done,quiz:u.quiz,txt:u.txt}}
 function save(){const u=cu();if(u)u.ult=new Date().toISOString();try{localStorage.setItem(key,JSON.stringify(DB))}catch(e){}if(u&&REGISTRO_URL){clearTimeout(st);st=setTimeout(()=>{try{fetch(REGISTRO_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(fullRec(u))}).catch(()=>{})}catch(e){}},1500)}}
 function syncMerge(list){let n=0;(list||[]).forEach(u=>{if(u&&u.id&&u.nombre){const prev=DB.imported[u.id];if(!prev||(u.ult||'')>=(prev.ult||'')){DB.imported[u.id]=u;n++}}});save();admin()}
-function syncFromCloud(btn){if(!REGISTRO_URL){alert('Aún no se ha configurado la conexión con la nube (Google Sheet).');return}
+function syncFromCloud(btn){if(!SHEET_GVIZ&&!REGISTRO_URL){alert('Aún no se ha configurado la conexión con la nube (Google Sheet).');return}
  if(btn){btn.disabled=true;btn.textContent='Sincronizando…'}
  const reset=()=>{if(btn){btn.disabled=false;btn.textContent='Sincronizar desde la nube'}};
- const fail=()=>{alert('No se pudo conectar con la nube. En Apps Script, revisa que la implementación tenga acceso "Cualquier usuario" y que hayas publicado una versión nueva.');reset()};
+ const fail=m=>{alert(m||'No se pudo conectar con la nube. Revisa la configuración.');reset()};
+ /* Lectura preferente: directo de la Google Sheet (gviz), que sí permite leerse desde el navegador */
+ if(SHEET_GVIZ){const u=SHEET_GVIZ+(SHEET_GVIZ.indexOf('?')<0?'?':'&')+'t='+Date.now();
+  fetch(u,{method:'GET'}).then(r=>r.text()).then(t=>{const a=t.indexOf('('),b=t.lastIndexOf(')');const obj=JSON.parse(t.slice(a+1,b));const rows=(obj.table&&obj.table.rows)||[];const list=[];rows.forEach(row=>{const c=row.c;if(!c)return;let cell=null;for(let i=c.length-1;i>=0;i--){if(c[i]&&typeof c[i].v==='string'&&c[i].v.indexOf('{')===0){cell=c[i].v;break}}if(cell){try{list.push(JSON.parse(cell))}catch(_){}}});syncMerge(list)}).catch(()=>fail('No se pudo leer la Google Sheet. Revisa que esté compartida como "Cualquier persona con el enlace: Lector".'));
+  return}
+ /* Respaldo: intento contra Apps Script (puede fallar por restricciones de Google) */
  const u2=REGISTRO_URL+(REGISTRO_URL.indexOf('?')<0?'?':'&')+'t='+Date.now();
- /* 1) intento por fetch (JSON); 2) si falla, por JSONP (script) */
  fetch(u2,{method:'GET'}).then(r=>r.ok?r.json():Promise.reject()).then(list=>syncMerge(list)).catch(()=>{
   const cb='__sync'+Date.now();let settled=false;
   const cleanup=()=>{try{delete window[cb]}catch(e){}const s=document.getElementById('syncjs');if(s)s.remove()};
